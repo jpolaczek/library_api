@@ -2,7 +2,9 @@ require "rails_helper"
 
 RSpec.describe "Books", type: :request do
   describe "GET /books" do
-    subject(:list_books) { get "/books" }
+    subject(:list_books) { get "/books", params: query }
+
+    let(:query) { {} }
 
     let!(:book) { create(:book, serial_number: "004521", title: "Solaris", author: "Stanisław Lem", deleted_at:) }
     let(:deleted_at) { nil }
@@ -13,12 +15,13 @@ RSpec.describe "Books", type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body).to eq(
-          [
+          "books" => [
             {
               "serial_number" => "004521", "title" => "Solaris", "author" => "Stanisław Lem",
               "status" => "available", "current_loan" => nil
             }
-          ]
+          ],
+          "pagination" => { "page" => 1, "per_page" => 25, "total_count" => 1, "total_pages" => 1 }
         )
       end
     end
@@ -32,7 +35,7 @@ RSpec.describe "Books", type: :request do
         list_books
 
         expect(response).to have_http_status(:ok)
-        expect(response.parsed_body).to eq(
+        expect(response.parsed_body["books"]).to eq(
           [
             {
               "serial_number" => "004521", "title" => "Solaris", "author" => "Stanisław Lem",
@@ -52,7 +55,7 @@ RSpec.describe "Books", type: :request do
         it "lists it as available again" do
           list_books
 
-          expect(response.parsed_body).to contain_exactly(
+          expect(response.parsed_body["books"]).to contain_exactly(
             a_hash_including("serial_number" => "004521", "status" => "available", "current_loan" => nil)
           )
         end
@@ -61,8 +64,8 @@ RSpec.describe "Books", type: :request do
       context "along with more borrowed books" do
         let!(:more_loans) { create_list(:loan, 3) }
 
-        it "loads them all in three queries: books, loans and users" do
-          expect(count_queries { list_books }).to eq(3)
+        it "loads them all in four queries: their count, books, loans and users" do
+          expect(count_queries { list_books }).to eq(4)
         end
       end
     end
@@ -70,10 +73,11 @@ RSpec.describe "Books", type: :request do
     context "when the book is deleted" do
       let(:deleted_at) { 1.day.ago }
 
-      it "leaves it out" do
+      it "leaves it out, of the count too", :aggregate_failures do
         list_books
 
-        expect(response.parsed_body).to eq([])
+        expect(response.parsed_body["books"]).to eq([])
+        expect(response.parsed_body["pagination"]).to include("total_count" => 0, "total_pages" => 0)
       end
     end
 
@@ -83,18 +87,102 @@ RSpec.describe "Books", type: :request do
       it "orders the books by serial number" do
         list_books
 
-        expect(response.parsed_body.pluck("serial_number")).to eq(%w[000042 004521])
+        expect(response.parsed_body["books"].pluck("serial_number")).to eq(%w[000042 004521])
+      end
+    end
+
+    context "with more books than fit on a page" do
+      let!(:more_books) { %w[000001 000002 000003 000004].map { |serial_number| create(:book, serial_number:) } }
+      let(:query) { { page:, per_page: 2 } }
+      let(:page) { 2 }
+
+      it "returns the requested page, and where it is in the list", :aggregate_failures do
+        list_books
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body["books"].pluck("serial_number")).to eq(%w[000003 000004])
+        expect(response.parsed_body["pagination"])
+          .to eq("page" => 2, "per_page" => 2, "total_count" => 5, "total_pages" => 3)
+      end
+
+      context "on the last page, which is not full" do
+        let(:page) { 3 }
+
+        it "returns the rest" do
+          list_books
+
+          expect(response.parsed_body["books"].pluck("serial_number")).to eq(%w[004521])
+        end
+      end
+
+      context "past the last page" do
+        let(:page) { 4 }
+
+        it "returns no books, and still where the list ends", :aggregate_failures do
+          list_books
+
+          expect(response).to have_http_status(:ok)
+          expect(response.parsed_body["books"]).to eq([])
+          expect(response.parsed_body["pagination"]).to include("page" => 4, "total_pages" => 3)
+        end
+      end
+
+      context "far past the last page, beyond what the database could skip" do
+        let(:page) { "99999999999999999999" }
+
+        it "returns no books rather than failing" do
+          list_books
+
+          expect(response.parsed_body["books"]).to eq([])
+        end
+      end
+    end
+
+    context "with the largest page size allowed" do
+      let(:query) { { per_page: 100 } }
+
+      it "accepts it" do
+        list_books
+
+        expect(response.parsed_body["pagination"]).to include("per_page" => 100)
+      end
+    end
+
+    ["0", "-1", "two", "1.5", "", ["1"]].each do |invalid_page|
+      context "with page #{invalid_page.inspect}" do
+        let(:query) { { page: invalid_page } }
+
+        it "responds with 400", :aggregate_failures do
+          list_books
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("error" => "page must be a positive integer")
+        end
+      end
+    end
+
+    ["0", "101", "ten"].each do |invalid_per_page|
+      context "with per_page #{invalid_per_page.inspect}" do
+        let(:query) { { per_page: invalid_per_page } }
+
+        it "responds with 400", :aggregate_failures do
+          list_books
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("error" => "per_page must be an integer from 1 to 100")
+        end
       end
     end
   end
 
   describe "GET /books/:serial_number" do
-    subject(:show_book) { get "/books/#{requested_serial_number}" }
+    subject(:show_book) { get "/books/#{requested_serial_number}", params: query }
 
     let!(:book) { create(:book, serial_number:, title: "Solaris", author: "Stanisław Lem", deleted_at:) }
     let(:serial_number) { "004521" }
     let(:deleted_at) { nil }
     let(:requested_serial_number) { serial_number }
+    let(:query) { {} }
 
     context "when the book has never been borrowed" do
       let!(:another_books_loan) { create(:loan) }
@@ -105,7 +193,8 @@ RSpec.describe "Books", type: :request do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body).to eq(
           "serial_number" => "004521", "title" => "Solaris", "author" => "Stanisław Lem",
-          "status" => "available", "current_loan" => nil, "loans" => []
+          "status" => "available", "current_loan" => nil, "loans" => [],
+          "pagination" => { "page" => 1, "per_page" => 25, "total_count" => 0, "total_pages" => 0 }
         )
       end
     end
@@ -143,7 +232,8 @@ RSpec.describe "Books", type: :request do
               "returned_at" => "2026-10-20T10:00:00.000Z",
               "user" => { "card_number" => "000123", "name" => "Anna Kowalska", "email" => "anna@example.com" }
             }
-          ]
+          ],
+          "pagination" => { "page" => 1, "per_page" => 25, "total_count" => 2, "total_pages" => 1 }
         )
       end
 
@@ -164,8 +254,40 @@ RSpec.describe "Books", type: :request do
           create_list(:loan, 3, book:, borrowed_at: Time.utc(2026, 9, 1, 10), returned_at: Time.utc(2026, 9, 5, 10))
         end
 
-        it "loads it in five queries: the book, its current loan and that user, all loans and their users" do
-          expect(count_queries { show_book }).to eq(5)
+        it "loads it in six queries: the book, its current loan and that user, the loans' count, loans and users" do
+          expect(count_queries { show_book }).to eq(6)
+        end
+
+        context "and a page of the history is requested" do
+          let(:query) { { page: 2, per_page: 1 } }
+
+          it "returns that page of the loans, and where it is in the history", :aggregate_failures do
+            show_book
+
+            expect(response).to have_http_status(:ok)
+            expect(response.parsed_body["loans"].pluck("borrowed_at")).to eq(["2026-10-01T10:00:00.000Z"])
+            expect(response.parsed_body["pagination"])
+              .to eq("page" => 2, "per_page" => 1, "total_count" => 5, "total_pages" => 5)
+          end
+        end
+
+        # A fixed order of ties keeps pages from repeating or skipping a loan.
+        it "orders the loans borrowed at the same moment latest recorded first" do
+          show_book
+
+          expect(response.parsed_body["loans"].last(3).map { |loan| loan["user"]["card_number"] })
+            .to eq(older_loans.reverse.map { |loan| loan.user.card_number })
+        end
+      end
+
+      context "with an invalid page" do
+        let(:query) { { page: "0" } }
+
+        it "responds with 400", :aggregate_failures do
+          show_book
+
+          expect(response).to have_http_status(:bad_request)
+          expect(response.parsed_body).to eq("error" => "page must be a positive integer")
         end
       end
     end

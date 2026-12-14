@@ -1,22 +1,32 @@
 class BooksController < ApplicationController
+  include Pagination
+
   # The book's loan state does not allow the operation, e.g. it is already borrowed.
   rescue_from Book::Conflict do |error|
     render json: { error: error.message }, status: :conflict
   end
 
   def index
-    # Preloads current loans and their users: three queries for any number of books.
-    books = Book.not_deleted.includes(current_loan: :user).order(:serial_number)
+    # Preloads current loans and their users: four queries for any page size,
+    # with the count.
+    books, pagination = paginate(
+      Book.not_deleted.includes(current_loan: :user).order(:serial_number),
+      page: params[:page], per_page: params[:per_page]
+    )
 
-    render json: books.map { |book| book_json(book) }
+    render json: { books: books.map { |book| book_json(book) }, pagination: }
   end
 
   def show
     book = find_book(params[:serial_number])
-    # Latest first; users preloaded, so the history length does not add queries.
-    loans = book.loans.includes(:user).order(borrowed_at: :desc)
+    # Latest first; id breaks ties, so pages never repeat or skip a loan. Users
+    # preloaded, so the page size does not add queries.
+    loans, pagination = paginate(
+      book.loans.includes(:user).order(borrowed_at: :desc, id: :desc),
+      page: params[:page], per_page: params[:per_page]
+    )
 
-    render json: book_json(book).merge(loans: loans.map { |loan| loan_json(loan) })
+    render json: book_json(book).merge(loans: loans.map { |loan| loan_json(loan) }, pagination:)
   end
 
   def create

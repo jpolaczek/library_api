@@ -252,6 +252,21 @@ RSpec.describe "Books", type: :request do
       end
     end
 
+    context "with a body that is not valid JSON" do
+      subject(:borrow_book) do
+        post "/books/#{requested_serial_number}/borrow",
+             params: '{"card_number": "000123"', headers: { "CONTENT_TYPE" => "application/json" }
+      end
+
+      it "responds with 400 and lends nothing", :aggregate_failures do
+        borrow_book
+
+        expect(response).to have_http_status(:bad_request)
+        expect(response.parsed_body).to eq("error" => "Request body is not valid JSON")
+        expect(book.loans).to be_empty
+      end
+    end
+
     [["000123"], { "number" => "000123" }].each do |not_a_single_value|
       context "with a card number given as #{not_a_single_value.class.name.downcase}" do
         let(:card_number) { not_a_single_value }

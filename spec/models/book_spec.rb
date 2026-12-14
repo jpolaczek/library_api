@@ -7,7 +7,7 @@ RSpec.describe Book, type: :model do
 
   describe "presence" do
     %i[serial_number title author].each do |attribute|
-      it "requires #{attribute}" do
+      it "requires #{attribute}", :aggregate_failures do
         book = build(:book, attribute => " ")
 
         expect(book).not_to be_valid
@@ -24,7 +24,7 @@ RSpec.describe Book, type: :model do
     end
 
     ["12345", "1234567", "12a456", "-12345", " 004521"].each do |serial_number|
-      it "rejects #{serial_number.inspect}" do
+      it "rejects #{serial_number.inspect}", :aggregate_failures do
         book = build(:book, serial_number:)
 
         expect(book).not_to be_valid
@@ -34,7 +34,7 @@ RSpec.describe Book, type: :model do
   end
 
   describe "serial_number uniqueness" do
-    it "rejects a number used by another book" do
+    it "rejects a number used by another book", :aggregate_failures do
       create(:book, serial_number: "004521")
       book = build(:book, serial_number: "004521")
 
@@ -42,12 +42,32 @@ RSpec.describe Book, type: :model do
       expect(book.errors[:serial_number]).to eq(["has already been taken"])
     end
 
-    it "rejects the number of a soft-deleted book, as numbers are never reused" do
+    it "rejects the number of a soft-deleted book, as numbers are never reused", :aggregate_failures do
       create(:book, :deleted, serial_number: "004521")
       book = build(:book, serial_number: "004521")
 
       expect(book).not_to be_valid
       expect(book.errors[:serial_number]).to eq(["has already been taken"])
+    end
+  end
+
+  describe ".not_deleted" do
+    it "returns only books that have not been soft-deleted" do
+      book = create(:book)
+      create(:book, :deleted)
+
+      expect(Book.not_deleted).to eq([book])
+    end
+  end
+
+  describe "#soft_delete!" do
+    it "marks the book as deleted and keeps the record", :aggregate_failures do
+      book = create(:book)
+
+      book.soft_delete!
+
+      expect(book.reload.deleted_at).to be_within(1.second).of(Time.current)
+      expect(Book.not_deleted).to be_empty
     end
   end
 end

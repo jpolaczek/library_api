@@ -405,7 +405,7 @@ Errors:
 
 ### `POST /books`
 
-Adds a book. All three attributes are required. Any other attribute is ignored.
+Adds a book. All three attributes are required. Any other attribute is ignored. The title and the author have up to 255 characters, and spaces around them are removed.
 
 ```sh
 curl -X POST http://localhost:3000/books -H "Content-Type: application/json" -d '{"serial_number": "000006", "title": "Lód", "author": "Jacek Dukaj"}'

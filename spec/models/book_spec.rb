@@ -25,6 +25,34 @@ RSpec.describe Book, type: :model do
       end
     end
 
+    context "with a title and author of #{Book::MAX_TEXT_LENGTH} characters, not all of them ASCII" do
+      let(:title) { "ł" * Book::MAX_TEXT_LENGTH }
+      let(:author) { "ł" * Book::MAX_TEXT_LENGTH }
+
+      it "is valid, and the database accepts it as well" do
+        expect(book.save).to be(true)
+      end
+    end
+
+    %i[title author].each do |attribute|
+      context "with a #{attribute} longer than #{Book::MAX_TEXT_LENGTH} characters" do
+        let(attribute) { "a" * (Book::MAX_TEXT_LENGTH + 1) }
+
+        it "is invalid", :aggregate_failures do
+          expect(book).not_to be_valid
+          expect(book.errors[attribute]).to eq(["is too long (maximum is 255 characters)"])
+        end
+      end
+
+      context "with spaces around the #{attribute}" do
+        let(attribute) { " \tSolaris \n" }
+
+        it "keeps the #{attribute} without them" do
+          expect(book.public_send(attribute)).to eq("Solaris")
+        end
+      end
+    end
+
     %w[000001 999999].each do |boundary|
       context "with serial_number #{boundary}" do
         let(:serial_number) { boundary }

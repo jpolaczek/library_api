@@ -34,7 +34,7 @@ class BooksController < ApplicationController
   end
 
   def return_book
-    loan = find_book(params[:serial_number]).return!
+    loan = find_book(params[:serial_number]).return_book!
 
     render json: loan_json(loan)
   end

@@ -156,8 +156,8 @@ RSpec.describe Book, type: :model do
     end
   end
 
-  describe "#return!" do
-    subject(:return_book) { book.return! }
+  describe "#return_book!" do
+    subject(:return_book) { book.return_book! }
 
     let(:book) { create(:book) }
 

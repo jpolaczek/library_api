@@ -44,7 +44,7 @@ class Book < ApplicationRecord
     end
   end
 
-  def return!
+  def return_book!
     with_lock do
       loan = loans.not_returned.first
       raise Conflict, "Book is not borrowed" unless loan

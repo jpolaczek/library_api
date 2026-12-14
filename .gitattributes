@@ -1,5 +1,9 @@
 # See https://git-scm.com/docs/gitattributes for more about git attribute files.
 
+# Check out text files with LF line endings on every system. With CRLF, which
+# Git on Windows uses by default, the scripts in bin/ fail in the container.
+* text=auto eol=lf
+
 # Mark the database schema as having been generated.
 db/schema.rb linguist-generated
 

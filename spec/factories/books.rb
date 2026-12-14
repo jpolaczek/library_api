@@ -1,6 +1,8 @@
 FactoryBot.define do
   factory :book do
-    sequence(:serial_number) { |n| format("%06d", n) }
+    # From 100000 up, so generated numbers never clash with the low numbers
+    # written out in specs (e.g. "004521").
+    sequence(:serial_number, 100_000, &:to_s)
     title { "Solaris" }
     author { "Stanisław Lem" }
 

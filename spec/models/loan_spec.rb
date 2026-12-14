@@ -5,69 +5,77 @@ RSpec.describe Loan, type: :model do
     expect(build(:loan)).to be_valid
   end
 
-  describe "required fields" do
-    %i[book user].each do |association|
-      it "requires #{association}", :aggregate_failures do
-        loan = build(:loan, association => nil)
+  describe "validations" do
+    subject(:loan) { build(:loan, book:, user:, borrowed_at:, returned_at:) }
 
-        expect(loan).not_to be_valid
-        expect(loan.errors[association]).to eq(["must exist"])
+    let(:book) { create(:book) }
+    let(:user) { create(:user) }
+    let(:borrowed_at) { 2.days.ago }
+    let(:returned_at) { nil }
+
+    it { is_expected.to be_valid }
+
+    { book: "must exist", user: "must exist", borrowed_at: "can't be blank" }.each do |attribute, message|
+      context "without #{attribute}" do
+        let(attribute) { nil }
+
+        it "is invalid", :aggregate_failures do
+          expect(loan).not_to be_valid
+          expect(loan.errors[attribute]).to eq([message])
+        end
       end
     end
 
-    it "requires borrowed_at", :aggregate_failures do
-      loan = build(:loan, borrowed_at: nil)
+    context "when returned the moment it was borrowed" do
+      let(:returned_at) { borrowed_at }
 
-      expect(loan).not_to be_valid
-      expect(loan.errors[:borrowed_at]).to eq(["can't be blank"])
-    end
-  end
-
-  describe "returned_at" do
-    it "accepts the moment the book was borrowed" do
-      time = Time.current
-
-      expect(build(:loan, borrowed_at: time, returned_at: time)).to be_valid
+      it { is_expected.to be_valid }
     end
 
-    it "rejects a moment before the book was borrowed", :aggregate_failures do
-      loan = build(:loan, borrowed_at: 1.day.ago, returned_at: 2.days.ago)
+    context "when returned before it was borrowed" do
+      let(:returned_at) { borrowed_at - 1.second }
 
-      expect(loan).not_to be_valid
-      expect(loan.errors[:returned_at]).to eq(["can't be before borrowed_at"])
-    end
-  end
-
-  describe "one user at a time" do
-    let(:book) { create(:book) }
-
-    it "rejects a second not-returned loan of the same book", :aggregate_failures do
-      create(:loan, book:)
-      loan = build(:loan, book:)
-
-      expect(loan).not_to be_valid
-      expect(loan.errors[:book]).to eq(["is already borrowed"])
+      it "is invalid", :aggregate_failures do
+        expect(loan).not_to be_valid
+        expect(loan.errors[:returned_at]).to eq(["can't be before borrowed_at"])
+      end
     end
 
-    it "allows borrowing a book again after it was returned" do
-      create(:loan, :returned, book:)
+    context "when the book has another loan" do
+      let!(:other_loan) { create(:loan, book:, borrowed_at: 10.days.ago, returned_at: other_loan_returned_at) }
 
-      expect(build(:loan, book:)).to be_valid
-    end
+      context "that is not returned" do
+        let(:other_loan_returned_at) { nil }
 
-    it "does not limit returned loans, which are history" do
-      create(:loan, book:, borrowed_at: 1.hour.ago)
+        it "is invalid, as a book is out with one user at a time", :aggregate_failures do
+          expect(loan).not_to be_valid
+          expect(loan.errors[:book]).to eq(["is already borrowed"])
+        end
 
-      expect(build(:loan, :returned, book:)).to be_valid
+        context "and this loan was returned before that one started, as history" do
+          let(:borrowed_at) { 20.days.ago }
+          let(:returned_at) { 15.days.ago }
+
+          it { is_expected.to be_valid }
+        end
+      end
+
+      context "that has been returned" do
+        let(:other_loan_returned_at) { 5.days.ago }
+
+        it { is_expected.to be_valid }
+      end
     end
   end
 
   describe ".not_returned" do
-    it "returns only loans whose book is still out" do
-      loan = create(:loan)
-      create(:loan, :returned)
+    subject(:not_returned_loans) { Loan.not_returned }
 
-      expect(Loan.not_returned).to eq([loan])
+    let!(:loan) { create(:loan) }
+    let!(:returned_loan) { create(:loan, :returned) }
+
+    it "returns only loans whose book is still out" do
+      expect(not_returned_loans).to eq([loan])
     end
   end
 end

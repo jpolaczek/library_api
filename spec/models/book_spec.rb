@@ -5,69 +5,105 @@ RSpec.describe Book, type: :model do
     expect(build(:book)).to be_valid
   end
 
-  describe "presence" do
+  describe "validations" do
+    subject(:book) { build(:book, serial_number:, title:, author:) }
+
+    let(:serial_number) { "004521" }
+    let(:title) { "Solaris" }
+    let(:author) { "Stanisław Lem" }
+
+    it { is_expected.to be_valid }
+
     %i[serial_number title author].each do |attribute|
-      it "requires #{attribute}", :aggregate_failures do
-        book = build(:book, attribute => " ")
+      context "without #{attribute}" do
+        let(attribute) { " " }
 
+        it "is invalid", :aggregate_failures do
+          expect(book).not_to be_valid
+          expect(book.errors[attribute]).to eq(["can't be blank"])
+        end
+      end
+    end
+
+    %w[000001 999999].each do |boundary|
+      context "with serial_number #{boundary}" do
+        let(:serial_number) { boundary }
+
+        it { is_expected.to be_valid }
+      end
+    end
+
+    ["12345", "1234567", "12a456", "-12345", " 004521"].each do |malformed|
+      context "with serial_number #{malformed.inspect}" do
+        let(:serial_number) { malformed }
+
+        it "is invalid", :aggregate_failures do
+          expect(book).not_to be_valid
+          expect(book.errors[:serial_number]).to eq(["must be exactly 6 digits"])
+        end
+      end
+    end
+
+    context "when another book has the same serial_number" do
+      let!(:other_book) { create(:book, serial_number:, deleted_at: other_book_deleted_at) }
+      let(:other_book_deleted_at) { nil }
+
+      it "is invalid", :aggregate_failures do
         expect(book).not_to be_valid
-        expect(book.errors[attribute]).to eq(["can't be blank"])
+        expect(book.errors[:serial_number]).to eq(["has already been taken"])
       end
-    end
-  end
 
-  describe "serial_number format" do
-    %w[000001 004521 999999].each do |serial_number|
-      it "accepts #{serial_number}" do
-        expect(build(:book, serial_number:)).to be_valid
+      context "and that book is deleted" do
+        let(:other_book_deleted_at) { 1.day.ago }
+
+        it "is still invalid, as serial numbers are never reused", :aggregate_failures do
+          expect(book).not_to be_valid
+          expect(book.errors[:serial_number]).to eq(["has already been taken"])
+        end
       end
-    end
-
-    ["12345", "1234567", "12a456", "-12345", " 004521"].each do |serial_number|
-      it "rejects #{serial_number.inspect}", :aggregate_failures do
-        book = build(:book, serial_number:)
-
-        expect(book).not_to be_valid
-        expect(book.errors[:serial_number]).to eq(["must be exactly 6 digits"])
-      end
-    end
-  end
-
-  describe "serial_number uniqueness" do
-    it "rejects a number used by another book", :aggregate_failures do
-      create(:book, serial_number: "004521")
-      book = build(:book, serial_number: "004521")
-
-      expect(book).not_to be_valid
-      expect(book.errors[:serial_number]).to eq(["has already been taken"])
-    end
-
-    it "rejects the number of a soft-deleted book, as numbers are never reused", :aggregate_failures do
-      create(:book, :deleted, serial_number: "004521")
-      book = build(:book, serial_number: "004521")
-
-      expect(book).not_to be_valid
-      expect(book.errors[:serial_number]).to eq(["has already been taken"])
     end
   end
 
   describe ".not_deleted" do
-    it "returns only books that have not been soft-deleted" do
-      book = create(:book)
-      create(:book, :deleted)
+    subject(:not_deleted_books) { Book.not_deleted }
 
-      expect(Book.not_deleted).to eq([book])
+    let!(:book) { create(:book) }
+    let!(:deleted_book) { create(:book, :deleted) }
+
+    it "returns only books that have not been soft-deleted" do
+      expect(not_deleted_books).to eq([book])
     end
   end
 
   describe "#soft_delete!" do
-    it "marks the book as deleted and keeps the record", :aggregate_failures do
-      book = create(:book)
+    subject(:soft_delete) { book.soft_delete! }
 
-      book.soft_delete!
+    let(:book) { create(:book) }
+
+    it "marks the book as deleted and keeps the record", :aggregate_failures do
+      soft_delete
 
       expect(book.reload.deleted_at).to be_within(1.second).of(Time.current)
       expect(Book.not_deleted).to be_empty
+    end
+  end
+
+  describe "#current_loan" do
+    subject(:current_loan) { book.current_loan }
+
+    let(:book) { create(:book) }
+    let!(:returned_loan) { create(:loan, :returned, book:) }
+
+    context "when every loan has been returned" do
+      it { is_expected.to be_nil }
+    end
+
+    context "when the book is out" do
+      let!(:loan) { create(:loan, book:, borrowed_at: 1.hour.ago) }
+
+      it "is the loan that has not been returned yet" do
+        expect(current_loan).to eq(loan)
+      end
     end
   end
 end

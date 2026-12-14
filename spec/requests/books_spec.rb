@@ -38,7 +38,7 @@ RSpec.describe "Books", type: :request do
               "serial_number" => "004521", "title" => "Solaris", "author" => "Stanisław Lem",
               "status" => "borrowed",
               "current_loan" => {
-                "borrowed_at" => "2026-12-01T10:00:00.000Z",
+                "borrowed_at" => "2026-12-01T10:00:00.000Z", "due_at" => "2026-12-31T10:00:00.000Z",
                 "user" => { "card_number" => "000123", "name" => "Anna Kowalska" }
               }
             }
@@ -129,16 +129,18 @@ RSpec.describe "Books", type: :request do
           "serial_number" => "004521", "title" => "Solaris", "author" => "Stanisław Lem",
           "status" => "borrowed",
           "current_loan" => {
-            "borrowed_at" => "2026-11-02T10:00:00.000Z",
+            "borrowed_at" => "2026-11-02T10:00:00.000Z", "due_at" => "2026-12-02T10:00:00.000Z",
             "user" => { "card_number" => "000456", "name" => "Jan Nowak" }
           },
           "loans" => [
             {
-              "borrowed_at" => "2026-11-02T10:00:00.000Z", "returned_at" => nil,
+              "borrowed_at" => "2026-11-02T10:00:00.000Z", "due_at" => "2026-12-02T10:00:00.000Z",
+              "returned_at" => nil,
               "user" => { "card_number" => "000456", "name" => "Jan Nowak", "email" => "jan@example.com" }
             },
             {
-              "borrowed_at" => "2026-10-01T10:00:00.000Z", "returned_at" => "2026-10-20T10:00:00.000Z",
+              "borrowed_at" => "2026-10-01T10:00:00.000Z", "due_at" => "2026-10-31T10:00:00.000Z",
+              "returned_at" => "2026-10-20T10:00:00.000Z",
               "user" => { "card_number" => "000123", "name" => "Anna Kowalska", "email" => "anna@example.com" }
             }
           ]
@@ -184,6 +186,160 @@ RSpec.describe "Books", type: :request do
 
       it "responds with 404", :aggregate_failures do
         show_book
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq("error" => "Book not found")
+      end
+    end
+  end
+
+  describe "POST /books/:serial_number/borrow" do
+    subject(:borrow_book) { post "/books/#{requested_serial_number}/borrow", params: payload, as: :json }
+
+    let!(:book) { create(:book, serial_number:, deleted_at:) }
+    let!(:user) { create(:user, card_number: "000123", name: "Anna Kowalska", email: "anna@example.com") }
+    let(:serial_number) { "004521" }
+    let(:deleted_at) { nil }
+    let(:requested_serial_number) { serial_number }
+    let(:payload) { { card_number: } }
+    let(:card_number) { "000123" }
+
+    around { |example| travel_to(Time.utc(2026, 12, 14, 10)) { example.run } }
+
+    it "lends the book to the user for 30 days and responds with 201", :aggregate_failures do
+      borrow_book
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to eq(
+        "borrowed_at" => "2026-12-14T10:00:00.000Z", "due_at" => "2027-01-13T10:00:00.000Z",
+        "returned_at" => nil,
+        "user" => { "card_number" => "000123", "name" => "Anna Kowalska", "email" => "anna@example.com" }
+      )
+      expect(book.current_loan.user).to eq(user)
+    end
+
+    context "when the book is already borrowed" do
+      let!(:current_loan) { create(:loan, book:) }
+
+      it "responds with 409", :aggregate_failures do
+        borrow_book
+
+        expect(response).to have_http_status(:conflict)
+        expect(response.parsed_body).to eq("error" => "Book is already borrowed")
+      end
+    end
+
+    context "with an unknown card number" do
+      let(:card_number) { "999999" }
+
+      it "responds with 404 and lends nothing", :aggregate_failures do
+        borrow_book
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq("error" => "User not found")
+        expect(book.loans).to be_empty
+      end
+    end
+
+    context "without a card number" do
+      let(:payload) { {} }
+
+      it "responds with 400", :aggregate_failures do
+        borrow_book
+
+        expect(response).to have_http_status(:bad_request)
+        expect(response.parsed_body).to eq("error" => "card_number is required")
+      end
+    end
+
+    [["000123"], { "number" => "000123" }].each do |not_a_single_value|
+      context "with a card number given as #{not_a_single_value.class.name.downcase}" do
+        let(:card_number) { not_a_single_value }
+
+        it "responds with 400 and lends nothing", :aggregate_failures do
+          borrow_book
+
+          expect(response).to have_http_status(:bad_request)
+          expect(book.loans).to be_empty
+        end
+      end
+    end
+
+    context "with an unknown serial number" do
+      let(:requested_serial_number) { "999999" }
+
+      it "responds with 404", :aggregate_failures do
+        borrow_book
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq("error" => "Book not found")
+      end
+    end
+
+    context "when the book is deleted" do
+      let(:deleted_at) { 1.day.ago }
+
+      it "responds with 404", :aggregate_failures do
+        borrow_book
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq("error" => "Book not found")
+      end
+    end
+  end
+
+  describe "POST /books/:serial_number/return" do
+    subject(:return_book) { post "/books/#{requested_serial_number}/return" }
+
+    let!(:book) { create(:book, serial_number:, deleted_at:) }
+    let(:serial_number) { "004521" }
+    let(:deleted_at) { nil }
+    let(:requested_serial_number) { serial_number }
+
+    around { |example| travel_to(Time.utc(2026, 12, 20, 10)) { example.run } }
+
+    context "when the book is out" do
+      let!(:loan) { create(:loan, book:, user:, borrowed_at: Time.utc(2026, 12, 14, 10)) }
+      let(:user) { create(:user, card_number: "000123", name: "Anna Kowalska", email: "anna@example.com") }
+
+      it "closes the loan now and responds with 200", :aggregate_failures do
+        return_book
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq(
+          "borrowed_at" => "2026-12-14T10:00:00.000Z", "due_at" => "2027-01-13T10:00:00.000Z",
+          "returned_at" => "2026-12-20T10:00:00.000Z",
+          "user" => { "card_number" => "000123", "name" => "Anna Kowalska", "email" => "anna@example.com" }
+        )
+        expect(book.current_loan).to be_nil
+      end
+    end
+
+    context "when the book is not borrowed" do
+      it "responds with 409", :aggregate_failures do
+        return_book
+
+        expect(response).to have_http_status(:conflict)
+        expect(response.parsed_body).to eq("error" => "Book is not borrowed")
+      end
+    end
+
+    context "with an unknown serial number" do
+      let(:requested_serial_number) { "999999" }
+
+      it "responds with 404", :aggregate_failures do
+        return_book
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq("error" => "Book not found")
+      end
+    end
+
+    context "when the book is deleted" do
+      let(:deleted_at) { 1.day.ago }
+
+      it "responds with 404", :aggregate_failures do
+        return_book
 
         expect(response).to have_http_status(:not_found)
         expect(response.parsed_body).to eq("error" => "Book not found")

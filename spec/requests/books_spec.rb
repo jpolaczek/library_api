@@ -286,6 +286,19 @@ RSpec.describe "Books", type: :request do
           expect(response.parsed_body).to eq("errors" => { "serial_number" => ["has already been taken"] })
         end
       end
+
+      context "when another request adds it at the same moment" do
+        # The race: the uniqueness validation runs before the other request's
+        # insert, so it sees no conflict, and the unique index decides.
+        before { allow_any_instance_of(ActiveRecord::Validations::UniquenessValidator).to receive(:validate_each) }
+
+        it "responds with 422, like a number taken before", :aggregate_failures do
+          add_book
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.parsed_body).to eq("errors" => { "serial_number" => ["has already been taken"] })
+        end
+      end
     end
   end
 

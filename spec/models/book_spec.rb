@@ -86,6 +86,15 @@ RSpec.describe Book, type: :model do
       expect(book.reload.deleted_at).to be_within(1.second).of(Time.current)
       expect(Book.not_deleted).to be_empty
     end
+
+    context "when the book is out" do
+      let!(:loan) { create(:loan, book:) }
+
+      it "raises a conflict and keeps the book in the catalogue", :aggregate_failures do
+        expect { soft_delete }.to raise_error(Book::Conflict, "Book is borrowed and cannot be deleted")
+        expect(book.reload.deleted_at).to be_nil
+      end
+    end
   end
 
   describe "#current_loan" do

@@ -363,6 +363,18 @@ RSpec.describe "Books", type: :request do
       expect(book.reload.deleted_at).to be_present
     end
 
+    context "when the book is borrowed" do
+      let!(:loan) { create(:loan, book:) }
+
+      it "responds with 409 and keeps the book", :aggregate_failures do
+        delete_book
+
+        expect(response).to have_http_status(:conflict)
+        expect(response.parsed_body).to eq("error" => "Book is borrowed and cannot be deleted")
+        expect(book.reload.deleted_at).to be_nil
+      end
+    end
+
     context "with an unknown serial number" do
       let(:requested_serial_number) { "999999" }
 

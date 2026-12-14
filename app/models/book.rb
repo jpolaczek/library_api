@@ -23,13 +23,17 @@ class Book < ApplicationRecord
   # serial number is never reused.
   scope :not_deleted, -> { where(deleted_at: nil) }
 
+  # Deleting, borrowing and returning lock the book's row (SELECT ... FOR
+  # UPDATE), so concurrent requests for the same book run one after another
+  # and each one checks the state the previous one left.
   def soft_delete!
-    update!(deleted_at: Time.current)
+    with_lock do
+      raise Conflict, "Book is borrowed and cannot be deleted" if loans.not_returned.exists?
+
+      update!(deleted_at: Time.current)
+    end
   end
 
-  # Borrowing and returning lock the book's row (SELECT ... FOR UPDATE), so
-  # concurrent requests for the same book run one after another and each
-  # one checks the state the previous one left.
   def borrow!(by:)
     with_lock do
       raise Conflict, "Book is deleted" if deleted_at

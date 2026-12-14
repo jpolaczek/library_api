@@ -350,6 +350,19 @@ RSpec.describe "Books", type: :request do
       end
     end
 
+    context "with spaces around the title and author" do
+      let(:title) { "  Solaris " }
+      let(:author) { " Stanisław Lem  " }
+
+      it "adds the book without them", :aggregate_failures do
+        add_book
+
+        expect(response).to have_http_status(:created)
+        expect(response.parsed_body).to include("title" => "Solaris", "author" => "Stanisław Lem")
+        expect(Book.find_by(serial_number: "004521")).to have_attributes(title: "Solaris", author: "Stanisław Lem")
+      end
+    end
+
     context "with an empty body" do
       let(:payload) { {} }
 

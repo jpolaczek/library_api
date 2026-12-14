@@ -15,6 +15,13 @@ Rails.application.configure do
   # Enable server timing.
   config.server_timing = true
 
+  # bin/rails server logs to standard output by itself, bin/jobs does not.
+  # docker-compose.yml sets RAILS_LOG_TO_STDOUT for the jobs service, so
+  # `docker compose up` shows the jobs and every mail they deliver. Only
+  # there: other commands, such as bin/rails db:prepare, keep their SQL in
+  # log/development.log.
+  config.logger = ActiveSupport::TaggedLogging.logger(STDOUT) if ENV["RAILS_LOG_TO_STDOUT"].present?
+
   # Enable/disable Action Controller caching. By default Action Controller caching is disabled.
   # Run rails dev:cache to toggle Action Controller caching.
   if Rails.root.join("tmp/caching-dev.txt").exist?

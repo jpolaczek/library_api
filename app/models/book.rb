@@ -17,7 +17,14 @@ class Book < ApplicationRecord
             presence: true,
             format: { with: SERIAL_NUMBER_FORMAT, message: "must be exactly 6 digits", allow_blank: true },
             uniqueness: true
-  validates :title, :author, presence: true
+  # Mirrors the varchar(255) columns.
+  MAX_TEXT_LENGTH = 255
+
+  # Applied on assignment, before validation: "  Solaris " is saved as
+  # "Solaris", and a title of spaces only is blank.
+  normalizes :title, :author, with: ->(value) { value.strip }
+
+  validates :title, :author, presence: true, length: { maximum: MAX_TEXT_LENGTH }
 
   # Soft delete: the row stays, so the book's history is kept and its
   # serial number is never reused.

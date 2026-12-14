@@ -49,7 +49,11 @@ services:
     # Runs queued jobs (the reminder mails) and enqueues the recurring ones
     # on their schedule (config/recurring.yml).
     command: bin/jobs
-    environment: *app_environment
+    environment:
+      <<: *app_environment
+      # Log to standard output, so the mails show in `docker compose up`
+      # (see config/environments/development.rb).
+      RAILS_LOG_TO_STDOUT: "1"
     depends_on:
       web:
         # The queue tables must exist: web creates and migrates the database.

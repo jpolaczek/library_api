@@ -27,6 +27,8 @@ A JSON API for a small library: its catalogue of books, its readers, loans of bo
 | `web` | the API (Puma) on port 3000 |
 | `jobs` | Solid Queue (`bin/jobs`): the daily reminders and the delivery of their mails |
 
+The reasons behind these choices are in [Decisions](#decisions).
+
 ## Running locally
 
 ### Requirements
@@ -450,3 +452,38 @@ Health check: `200` once the app has booted, `500` otherwise. The `jobs` service
 ```sh
 curl -i http://localhost:3000/up
 ```
+
+## Decisions
+
+### Data
+
+- **Books are addressed by their serial number.** It is the number on the book, so URLs use it; the database id stays internal.
+- **Deleting a book is a soft delete.** The book keeps its borrowing history, and its serial number is never given to another book, so old records never point at the wrong one.
+- **A borrowed book cannot be deleted.** A reader still has it, so it should not vanish from the API; the answer is `409`.
+- **Readers come from the seeds.** The task asks for no operations on readers, so there is no endpoint for them. In the code a reader is a `User`, and a borrowing is a `Loan`.
+- **Whether a book is out comes from its loans**, as a loan without `returned_at`, not from a flag on the book. With one source, the status and the history cannot disagree.
+- **The database enforces the rules, and the models repeat them.** NOT NULL columns, unique indexes, CHECK constraints (6-digit numbers, a return not before the borrowing), foreign keys, and a partial unique index that allows one current loan per book. The validations give readable errors; the constraints hold even when requests race.
+
+### API
+
+- **Borrowing and returning are actions on the book** (`POST /books/:serial_number/borrow` and `/return`), as at a library desk.
+- **Returning needs no card number.** The book's current loan is known, whoever brings the book back.
+- **Errors have one shape and a precise status:** `400` for a malformed request, `404` for an unknown book or reader, `409` when the book's state does not allow the operation, and `422` for invalid data.
+- **Parameters are strict.** `POST /books` takes only its three attributes, and `card_number` must be a single value. An array would otherwise turn into an SQL `IN` and lend the book to whichever of its cards matched first.
+- **No N+1 queries.** The list preloads the current loans and their readers, and the history preloads the readers. The specs count the queries.
+- **Concurrent requests are safe.** Borrowing, returning and deleting lock the book's row, so two requests for the same book run one after the other. When two requests add the same serial number at once, the unique index lets one through and the other gets `422`, not `500`.
+
+### Reminders
+
+- **A daily job run by Solid Queue in its own container.** It is Rails 8's default job backend: jobs are stored in PostgreSQL and survive restarts, and the schedule does not depend on the web server. Its tables are in the app database, so there is one database to run.
+- **Days are UTC calendar days.** "Due in 3 days" counts dates, not hours. The cost: for a loan made just after Polish midnight, the reminder can come a day early by the Polish calendar.
+- **Each reminder goes out once.** The loan records when each reminder was sent, so another run the same day sends nothing.
+- **A missed day is caught up.** If the job does not run 3 days before the due date, the next run still sends the due-soon reminder. Its text names the date, so it stays true.
+- **A duplicate rather than a lost reminder.** A reminder is recorded right after it is queued. If recording fails, the next run queues it again.
+- **Mails are plain text, written to files in development.** The task asks for a log or a preview, not real delivery; previews are in the browser.
+
+### Setup
+
+- **Few gems.** Rails in API-only mode, `pg`, `puma`, `bootsnap`, `solid_queue` and `haml`, plus RSpec and FactoryBot for the tests. Nothing for features the task does not need.
+- **Docker Compose runs the development environment.** A fresh clone has no production credentials (the master key is not in the repository), and development serves the mail previews. It is not a production setup.
+- **PostgreSQL is published on localhost:5433**, so it does not clash with a PostgreSQL installed on the host.

@@ -19,6 +19,17 @@ class BooksController < ApplicationController
     render json: book_json(book).merge(loans: loans.map { |loan| loan_json(loan) })
   end
 
+  def create
+    # permit: only these attributes, each as a single value; anything else is ignored.
+    book = Book.new(params.permit(:serial_number, :title, :author))
+
+    if save_book(book)
+      render json: book_json(book), status: :created
+    else
+      render json: { errors: book.errors }, status: :unprocessable_content
+    end
+  end
+
   def destroy
     find_book(params[:serial_number]).soft_delete!
     head :no_content
@@ -47,6 +58,17 @@ class BooksController < ApplicationController
 
   def find_user(card_number)
     User.find_by!(card_number:)
+  end
+
+  # Like book.save, with one more case of a taken serial number: a concurrent
+  # request inserted it after this book's uniqueness validation had passed,
+  # and the unique index refused the insert. serial_number is the only unique
+  # column of books, so the error can only be about it.
+  def save_book(book)
+    book.save
+  rescue ActiveRecord::RecordNotUnique
+    book.errors.add(:serial_number, :taken)
+    false
   end
 
   def book_json(book)

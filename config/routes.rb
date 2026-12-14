@@ -1,6 +1,6 @@
 Rails.application.routes.draw do
   # Books are identified by their public serial number, not the database id.
-  resources :books, only: %i[index show destroy], param: :serial_number do
+  resources :books, only: %i[index show create destroy], param: :serial_number do
     member do
       post :borrow
       # `return` is a Ruby keyword, so the action has a longer name.

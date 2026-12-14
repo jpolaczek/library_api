@@ -285,6 +285,7 @@ This is optional. It needs the same requirements as the tests, and it uses only 
 - **Errors** look like `{"error": "Book not found"}`.
 - **Validation errors** list the messages of each attribute: `{"errors": {"title": ["can't be blank"]}}`.
 - **A body that is not valid JSON** gets `400 {"error": "Request body is not valid JSON"}`.
+- **Lists come in pages**: the list of books, and a book's borrowing history. See [Pagination](#pagination).
 
 | method | path | what it does |
 |---|---|---|
@@ -296,42 +297,70 @@ This is optional. It needs the same requirements as the tests, and it uses only 
 | `POST` | `/books/:serial_number/return` | take a book back |
 | `GET` | `/up` | health check |
 
-### `GET /books`
+### Pagination
 
-All books, ordered by serial number. Each book shows whether it is `available` or `borrowed`. A borrowed book also shows its current loan.
+The list of books and a book's borrowing history come in pages. Two query parameters choose the page:
 
-```sh
-curl http://localhost:3000/books
-```
+| parameter | meaning | default |
+|---|---|---|
+| `page` | the page number, from 1 | `1` |
+| `per_page` | how many items a page has, from 1 to 100 | `25` |
 
-`200` (shortened to two books):
+The response describes the page in `pagination`, next to the list:
 
 ```json
-[
-  {
-    "serial_number": "000001",
-    "title": "Solaris",
-    "author": "Stanisław Lem",
-    "status": "borrowed",
-    "current_loan": {
-      "borrowed_at": "2026-12-14T20:11:15.267Z",
-      "due_at": "2027-01-13T20:11:15.267Z",
-      "user": { "card_number": "000001", "name": "Anna Kowalska" }
-    }
-  },
-  {
-    "serial_number": "000002",
-    "title": "Lalka",
-    "author": "Bolesław Prus",
-    "status": "available",
-    "current_loan": null
-  }
-]
+{ "page": 1, "per_page": 2, "total_count": 5, "total_pages": 3 }
 ```
+
+- **Past the last page** the list is empty, with `200`.
+- **Other values** get `400`:
+  - `{"error": "page must be a positive integer"}`;
+  - `{"error": "per_page must be an integer from 1 to 100"}`.
+
+### `GET /books`
+
+The books, ordered by serial number, in pages. Each book shows whether it is `available` or `borrowed`. A borrowed book also shows its current loan.
+
+```sh
+curl "http://localhost:3000/books?page=1&per_page=2"
+```
+
+`200`:
+
+```json
+{
+  "books": [
+    {
+      "serial_number": "000001",
+      "title": "Solaris",
+      "author": "Stanisław Lem",
+      "status": "borrowed",
+      "current_loan": {
+        "borrowed_at": "2026-12-14T20:11:15.267Z",
+        "due_at": "2027-01-13T20:11:15.267Z",
+        "user": { "card_number": "000001", "name": "Anna Kowalska" }
+      }
+    },
+    {
+      "serial_number": "000002",
+      "title": "Lalka",
+      "author": "Bolesław Prus",
+      "status": "available",
+      "current_loan": null
+    }
+  ],
+  "pagination": { "page": 1, "per_page": 2, "total_count": 5, "total_pages": 3 }
+}
+```
+
+Errors:
+- `400` for an invalid `page` or `per_page`, see [Pagination](#pagination).
 
 ### `GET /books/:serial_number`
 
-A book as in the list, plus `loans`: its whole borrowing history, latest first, with the reader's data. A loan with `returned_at: null` is the current one.
+A book as in the list, plus `loans`: its borrowing history, latest first, with the reader's data. A loan with `returned_at: null` is the current one.
+
+The history comes in pages. Here, `pagination` describes the pages of `loans`.
 
 ```sh
 curl http://localhost:3000/books/000001
@@ -353,12 +382,20 @@ curl http://localhost:3000/books/000001
       "returned_at": "2026-12-14T20:11:16.025Z",
       "user": { "card_number": "000001", "name": "Anna Kowalska", "email": "anna.kowalska@example.com" }
     }
-  ]
+  ],
+  "pagination": { "page": 1, "per_page": 25, "total_count": 1, "total_pages": 1 }
 }
 ```
 
+To get an older page of the history:
+
+```sh
+curl "http://localhost:3000/books/000001?page=2&per_page=10"
+```
+
 Errors:
-- `404 {"error": "Book not found"}`.
+- `404 {"error": "Book not found"}`;
+- `400` for an invalid `page` or `per_page`, see [Pagination](#pagination).
 
 ### `POST /books`
 
@@ -470,6 +507,9 @@ curl -i http://localhost:3000/up
 - **Returning needs no card number.** The book's current loan is known, whoever brings the book back.
 - **Errors have one shape and a precise status:** `400` for a malformed request, `404` for an unknown book or reader, `409` when the book's state does not allow the operation, and `422` for invalid data.
 - **Parameters are strict.** `POST /books` takes only its three attributes, and `card_number` must be a single value. An array would otherwise turn into an SQL `IN` and lend the book to whichever of its cards matched first.
+- **Lists come in pages, numbered.** The catalogue and a book's history grow without limit; `page` and `per_page` are the simplest scheme to use and to explain. The page is described in the body, where it is seen without reading headers.
+- **Invalid pagination values get `400`** rather than being quietly corrected, so a client's mistake shows at once. Past the last page the list is simply empty.
+- **Ties have a fixed order.** Loans borrowed at the same moment are ordered by when they were recorded, so pages never repeat or skip a loan.
 - **No N+1 queries.** The list preloads the current loans and their readers, and the history preloads the readers. The specs count the queries.
 - **Concurrent requests are safe.** Borrowing, returning and deleting lock the book's row, so two requests for the same book run one after the other. When two requests add the same serial number at once, the unique index lets one through and the other gets `422`, not `500`.
 

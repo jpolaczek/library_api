@@ -1,4 +1,7 @@
 class Loan < ApplicationRecord
+  # How long a book may be kept: the due date is this long after borrowing.
+  DURATION = 30.days
+
   belongs_to :book
   belongs_to :user
 

@@ -84,10 +84,10 @@ To start the services in the background instead, add `-d`:
 docker compose up --build -d
 ```
 
-Then follow the API's log with:
+Then follow the logs of the API and the jobs with:
 
 ```sh
-docker compose logs -f web
+docker compose logs -f web jobs
 ```
 
 ### Sample data
@@ -146,7 +146,7 @@ docker compose down -v
 
 ### Seeing the email reminders
 
-The `jobs` service sends the reminders every day at 8:00 UTC. In development nothing is sent: each mail is written to `tmp/mails/<recipient>` in the `jobs` container, and to its log.
+The `jobs` service sends the reminders every day at 8:00 UTC. In development nothing is sent: each mail is printed in full in the output of `jobs`, and written to `tmp/mails/<recipient>` in its container.
 
 **Previews** of both mails, with sample data, are at http://localhost:3000/rails/mailers/loan_mailer.
 
@@ -167,17 +167,23 @@ The `jobs` service sends the reminders every day at 8:00 UTC. In development not
 3. Run the daily job now, instead of waiting for 8:00 UTC:
 
    ```sh
-   docker compose exec jobs bin/rails runner 'SendLoanRemindersJob.perform_later'
+   docker compose exec web bin/rails runner 'SendLoanRemindersJob.perform_later'
    ```
 
-4. A few seconds later, read the mail:
+4. A few seconds later, the mail is in the output of `docker compose up`. When the services run in the background, read it with:
+
+   ```sh
+   docker compose logs jobs
+   ```
+
+   Or read the files the mails are written to:
 
    ```sh
    docker compose exec jobs sh -c 'cat tmp/mails/*'
    ```
 
 - **Each reminder goes out once per loan:** running the job again sends nothing new.
-- **Encoded text:** the mail is stored as sent, so non-ASCII characters appear encoded (quoted-printable, e.g. `Boles=C5=82aw`).
+- **Encoded text:** the mail is shown as sent, so non-ASCII characters appear encoded (quoted-printable, e.g. `Boles=C5=82aw`).
 
 ### Running the tests
 
@@ -271,10 +277,10 @@ This is optional. It needs the same requirements as the tests, and it uses only 
    bin/rails server
    ```
 
-6. In another terminal, start the jobs:
+6. In another terminal, start the jobs. `RAILS_LOG_TO_STDOUT` prints their log, mails included, in the terminal:
 
    ```sh
-   bin/jobs
+   RAILS_LOG_TO_STDOUT=1 bin/jobs
    ```
 
 ## API
@@ -520,7 +526,7 @@ curl -i http://localhost:3000/up
 - **Each reminder goes out once.** The loan records when each reminder was sent, so another run the same day sends nothing.
 - **A missed day is caught up.** If the job does not run 3 days before the due date, the next run still sends the due-soon reminder. Its text names the date, so it stays true.
 - **A duplicate rather than a lost reminder.** A reminder is recorded right after it is queued. If recording fails, the next run queues it again.
-- **Mails are plain text, written to files in development.** The task asks for a log or a preview, not real delivery; previews are in the browser.
+- **Mails are plain text, logged and written to files in development.** The task asks for a log or a preview, not real delivery. The `jobs` service logs to standard output, so each mail shows in full in `docker compose up`; previews are in the browser.
 
 ### Setup
 

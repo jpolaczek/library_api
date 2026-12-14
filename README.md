@@ -531,5 +531,5 @@ curl -i http://localhost:3000/up
 ### Setup
 
 - **Few gems.** Rails in API-only mode, `pg`, `puma`, `bootsnap`, `solid_queue` and `haml`, plus RSpec and FactoryBot for the tests. Nothing for features the task does not need.
-- **Docker Compose runs the development environment.** A fresh clone has no production credentials (the master key is not in the repository), and development serves the mail previews. It is not a production setup.
+- **Docker Compose runs the development environment.** It needs no secrets, and it serves the mail previews. Production would need a `SECRET_KEY_BASE` and a mail server, which nobody would run for this task. It is not a production setup.
 - **PostgreSQL is published on localhost:5433**, so it does not clash with a PostgreSQL installed on the host.

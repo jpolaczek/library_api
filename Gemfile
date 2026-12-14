@@ -7,6 +7,9 @@ gem "puma", ">= 5.0"
 # Reduces boot times through caching; required in config/boot.rb
 gem "bootsnap", require: false
 
+# Templates (the reminder mails) in HAML.
+gem "haml", "~> 7.5"
+
 group :development, :test do
   gem "debug", platforms: %i[ mri windows ], require: "debug/prelude"
   gem "rspec-rails"

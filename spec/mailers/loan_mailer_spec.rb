@@ -22,6 +22,16 @@ RSpec.describe LoanMailer do
         Please return it to the library by then.
       TEXT
     end
+
+    context "with characters special in HTML in the reader's name and the title" do
+      let(:user) { build(:user, name: "Seán O'Brien") }
+      let(:book) { build(:book, title: %(Pride & "Prejudice" <1813>), author: "Jane Austen") }
+
+      it "keeps them as they are, as the mail is plain text", :aggregate_failures do
+        expect(mail.subject).to eq(%(Reminder: "Pride & "Prejudice" <1813>" is due on December 17, 2026))
+        expect(mail.body.to_s).to include("Hello Seán O'Brien,", %("Pride & "Prejudice" <1813>" by Jane Austen,))
+      end
+    end
   end
 
   describe "#due_today" do
@@ -38,6 +48,16 @@ RSpec.describe LoanMailer do
 
         Please return it to the library today.
       TEXT
+    end
+
+    context "with characters special in HTML in the reader's name and the title" do
+      let(:user) { build(:user, name: "Seán O'Brien") }
+      let(:book) { build(:book, title: %(Pride & "Prejudice" <1813>), author: "Jane Austen") }
+
+      it "keeps them as they are, as the mail is plain text", :aggregate_failures do
+        expect(mail.subject).to eq(%(Reminder: "Pride & "Prejudice" <1813>" is due today))
+        expect(mail.body.to_s).to include("Hello Seán O'Brien,", %("Pride & "Prejudice" <1813>" by Jane Austen,))
+      end
     end
   end
 end

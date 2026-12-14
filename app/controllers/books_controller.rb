@@ -19,6 +19,17 @@ class BooksController < ApplicationController
     render json: book_json(book).merge(loans: loans.map { |loan| loan_json(loan) })
   end
 
+  def create
+    # permit: only these attributes, each as a single value; anything else is ignored.
+    book = Book.new(params.permit(:serial_number, :title, :author))
+
+    if book.save
+      render json: book_json(book), status: :created
+    else
+      render json: { errors: book.errors }, status: :unprocessable_content
+    end
+  end
+
   def destroy
     find_book(params[:serial_number]).soft_delete!
     head :no_content
@@ -48,6 +59,7 @@ class BooksController < ApplicationController
   def find_user(card_number)
     User.find_by!(card_number:)
   end
+
 
   def book_json(book)
     loan = book.current_loan

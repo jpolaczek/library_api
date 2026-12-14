@@ -193,6 +193,102 @@ RSpec.describe "Books", type: :request do
     end
   end
 
+  describe "POST /books" do
+    subject(:add_book) { post "/books", params: payload, as: :json }
+
+    let(:payload) { { serial_number:, title:, author: } }
+    let(:serial_number) { "004521" }
+    let(:title) { "Solaris" }
+    let(:author) { "Stanisław Lem" }
+
+    it "adds the book to the catalogue as available and responds with 201", :aggregate_failures do
+      add_book
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to eq(
+        "serial_number" => "004521", "title" => "Solaris", "author" => "Stanisław Lem",
+        "status" => "available", "current_loan" => nil
+      )
+      expect(Book.not_deleted.find_by(serial_number: "004521"))
+        .to have_attributes(title: "Solaris", author: "Stanisław Lem")
+    end
+
+    context "with invalid attributes" do
+      let(:serial_number) { "12345" }
+      let(:title) { " " }
+
+      it "responds with 422 and the errors of each attribute, adding nothing", :aggregate_failures do
+        add_book
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body).to eq(
+          "errors" => { "serial_number" => ["must be exactly 6 digits"], "title" => ["can't be blank"] }
+        )
+        expect(Book.count).to eq(0)
+      end
+    end
+
+    context "with an empty body" do
+      let(:payload) { {} }
+
+      it "responds with 422 and every missing attribute", :aggregate_failures do
+        add_book
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body).to eq(
+          "errors" => {
+            "serial_number" => ["can't be blank"], "title" => ["can't be blank"], "author" => ["can't be blank"]
+          }
+        )
+      end
+    end
+
+    context "with an attribute the client may not set" do
+      let(:payload) { { serial_number:, title:, author:, deleted_at: 1.day.ago } }
+
+      it "ignores it", :aggregate_failures do
+        add_book
+
+        expect(response).to have_http_status(:created)
+        expect(Book.find_by(serial_number:).deleted_at).to be_nil
+      end
+    end
+
+    context "with an attribute given as an array instead of a single value" do
+      let(:title) { ["Solaris"] }
+
+      it "treats it as missing and responds with 422", :aggregate_failures do
+        add_book
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body).to eq("errors" => { "title" => ["can't be blank"] })
+      end
+    end
+
+    context "with the serial number of another book" do
+      let!(:other_book) { create(:book, serial_number:, deleted_at: other_book_deleted_at) }
+      let(:other_book_deleted_at) { nil }
+
+      it "responds with 422", :aggregate_failures do
+        add_book
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body).to eq("errors" => { "serial_number" => ["has already been taken"] })
+      end
+
+      context "even when that book is deleted, as serial numbers are never reused" do
+        let(:other_book_deleted_at) { 1.day.ago }
+
+        it "responds with 422", :aggregate_failures do
+          add_book
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(response.parsed_body).to eq("errors" => { "serial_number" => ["has already been taken"] })
+        end
+      end
+    end
+  end
+
   describe "POST /books/:serial_number/borrow" do
     subject(:borrow_book) { post "/books/#{requested_serial_number}/borrow", params: payload, as: :json }
 

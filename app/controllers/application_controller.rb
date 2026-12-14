@@ -1,4 +1,9 @@
 class ApplicationController < ActionController::API
+  # Request bodies are flat JSON objects ({"serial_number": "...", "title": "..."}).
+  # Without this, Rails would also copy them under the controller's model name
+  # ({"book": {...}}), a second form of the same params that no action reads.
+  wrap_parameters false
+
   rescue_from ActiveRecord::RecordNotFound do |error|
     render json: { error: "#{error.model} not found" }, status: :not_found
   end

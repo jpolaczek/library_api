@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql (not .../data).
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  web:
+    build: .
+    # A pid file left by a killed container would block the next start.
+    # db:prepare creates the database (and seeds it) or runs pending migrations.
+    command: >
+      bash -c "rm -f tmp/pids/server.pid &&
+               bin/rails db:prepare &&
+               exec bin/rails server -b 0.0.0.0"
+    environment:
+      RAILS_ENV: development
+      # Merged with config/database.yml: host and credentials come from here,
+      # database names stay as defined there.
+      DATABASE_URL: postgres://postgres:postgres@db:5432
+    ports:
+      # Host port can be changed if 3000 is taken: WEB_PORT=3001 docker compose up
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:

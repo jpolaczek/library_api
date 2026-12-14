@@ -1,0 +1,9 @@
+# Keep local state and secrets out of the image.
+/.git
+/.bundle
+/.env*
+/config/master.key
+/log/*
+/tmp/*
+!/log/.keep
+!/tmp/.keep

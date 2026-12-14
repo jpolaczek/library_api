@@ -7,7 +7,7 @@ class BooksController < ApplicationController
   end
 
   def show
-    book = find_book
+    book = find_book(params[:serial_number])
     # Latest first; users preloaded, so the history length does not add queries.
     loans = book.loans.includes(:user).order(borrowed_at: :desc)
 
@@ -15,14 +15,14 @@ class BooksController < ApplicationController
   end
 
   def destroy
-    find_book.soft_delete!
+    find_book(params[:serial_number]).soft_delete!
     head :no_content
   end
 
   private
 
-  def find_book
-    Book.not_deleted.find_by!(serial_number: params[:serial_number])
+  def find_book(serial_number)
+    Book.not_deleted.find_by!(serial_number:)
   end
 
   def book_json(book)

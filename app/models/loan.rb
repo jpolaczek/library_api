@@ -1,11 +1,14 @@
 class Loan < ApplicationRecord
+  # How long a book may be kept: the due date is this long after borrowing.
+  DURATION = 30.days
+
   belongs_to :book
   belongs_to :user
 
   # Loans whose book has not been given back yet.
   scope :not_returned, -> { where(returned_at: nil) }
 
-  validates :borrowed_at, presence: true
+  validates :borrowed_at, :due_at, presence: true
   # Mirrors the loans_returned_after_borrowed CHECK constraint.
   validates :returned_at,
             comparison: { greater_than_or_equal_to: :borrowed_at, message: "can't be before borrowed_at" },

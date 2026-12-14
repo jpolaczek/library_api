@@ -1,4 +1,8 @@
 class Book < ApplicationRecord
+  # Raised when the book's loan state does not allow the operation, e.g.
+  # borrowing a book that is out. The API responds with 409 Conflict.
+  class Conflict < StandardError; end
+
   # Mirrors the books_serial_number_format CHECK constraint in the database.
   SERIAL_NUMBER_FORMAT = /\A[0-9]{6}\z/
 
@@ -19,7 +23,34 @@ class Book < ApplicationRecord
   # serial number is never reused.
   scope :not_deleted, -> { where(deleted_at: nil) }
 
+  # Deleting, borrowing and returning lock the book's row (SELECT ... FOR
+  # UPDATE), so concurrent requests for the same book run one after another
+  # and each one checks the state the previous one left.
   def soft_delete!
-    update!(deleted_at: Time.current)
+    with_lock do
+      raise Conflict, "Book is borrowed and cannot be deleted" if loans.not_returned.exists?
+
+      update!(deleted_at: Time.current)
+    end
+  end
+
+  def borrow!(by:)
+    with_lock do
+      raise Conflict, "Book is deleted" if deleted_at
+      raise Conflict, "Book is already borrowed" if loans.not_returned.exists?
+
+      now = Time.current
+      loans.create!(user: by, borrowed_at: now, due_at: now + Loan::DURATION)
+    end
+  end
+
+  def return_book!
+    with_lock do
+      loan = loans.not_returned.first
+      raise Conflict, "Book is not borrowed" unless loan
+
+      loan.update!(returned_at: Time.current)
+      loan
+    end
   end
 end

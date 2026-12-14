@@ -6,16 +6,17 @@ RSpec.describe Loan, type: :model do
   end
 
   describe "validations" do
-    subject(:loan) { build(:loan, book:, user:, borrowed_at:, returned_at:) }
+    subject(:loan) { build(:loan, book:, user:, borrowed_at:, due_at:, returned_at:) }
 
     let(:book) { create(:book) }
     let(:user) { create(:user) }
     let(:borrowed_at) { 2.days.ago }
+    let(:due_at) { 28.days.from_now }
     let(:returned_at) { nil }
 
     it { is_expected.to be_valid }
 
-    { book: "must exist", user: "must exist", borrowed_at: "can't be blank" }.each do |attribute, message|
+    { book: "must exist", user: "must exist", borrowed_at: "can't be blank", due_at: "can't be blank" }.each do |attribute, message|
       context "without #{attribute}" do
         let(attribute) { nil }
 

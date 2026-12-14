@@ -19,4 +19,7 @@ RSpec.configure do |config|
 
   # Allows `create(:book)` instead of `FactoryBot.create(:book)`.
   config.include FactoryBot::Syntax::Methods
+
+  # freeze_time / travel_to, for exact expectations on timestamps.
+  config.include ActiveSupport::Testing::TimeHelpers
 end

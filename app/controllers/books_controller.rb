@@ -1,4 +1,9 @@
 class BooksController < ApplicationController
+  # The book's loan state does not allow the operation, e.g. it is already borrowed.
+  rescue_from Book::Conflict do |error|
+    render json: { error: error.message }, status: :conflict
+  end
+
   def index
     # Preloads current loans and their users: three queries for any number of books.
     books = Book.not_deleted.includes(current_loan: :user).order(:serial_number)
@@ -19,10 +24,29 @@ class BooksController < ApplicationController
     head :no_content
   end
 
+  def borrow
+    # The book is looked up before the user (receiver before arguments), so an
+    # unknown book is a 404 even without a card number. expect: present and a
+    # single value (not a hash or array), otherwise 400.
+    loan = find_book(params[:serial_number]).borrow!(by: find_user(params.expect(:card_number)))
+
+    render json: loan_json(loan), status: :created
+  end
+
+  def return_book
+    loan = find_book(params[:serial_number]).return_book!
+
+    render json: loan_json(loan)
+  end
+
   private
 
   def find_book(serial_number)
     Book.not_deleted.find_by!(serial_number:)
+  end
+
+  def find_user(card_number)
+    User.find_by!(card_number:)
   end
 
   def book_json(book)
@@ -35,15 +59,17 @@ class BooksController < ApplicationController
       status: loan ? "borrowed" : "available",
       current_loan: loan && {
         borrowed_at: loan.borrowed_at,
+        due_at: loan.due_at,
         user: { card_number: loan.user.card_number, name: loan.user.name }
       }
     }
   end
 
-  # A history entry, with the full reader's data the task asks for.
+  # A loan with the full reader's data: history entries and borrow/return responses.
   def loan_json(loan)
     {
       borrowed_at: loan.borrowed_at,
+      due_at: loan.due_at,
       returned_at: loan.returned_at,
       user: { card_number: loan.user.card_number, name: loan.user.name, email: loan.user.email }
     }

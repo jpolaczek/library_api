@@ -274,6 +274,17 @@ RSpec.describe "Books", type: :request do
         expect(response).to have_http_status(:not_found)
         expect(response.parsed_body).to eq("error" => "Book not found")
       end
+
+      context "and without a card number" do
+        let(:payload) { {} }
+
+        it "responds with 404, as the book is looked up first", :aggregate_failures do
+          borrow_book
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.parsed_body).to eq("error" => "Book not found")
+        end
+      end
     end
 
     context "when the book is deleted" do

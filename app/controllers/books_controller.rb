@@ -25,10 +25,10 @@ class BooksController < ApplicationController
   end
 
   def borrow
-    book = find_book(params[:serial_number])
-    # expect: present and a single value (not a hash or array), otherwise 400.
-    user = find_user(params.expect(:card_number))
-    loan = book.borrow!(by: user)
+    # The book is looked up before the user (receiver before arguments), so an
+    # unknown book is a 404 even without a card number. expect: present and a
+    # single value (not a hash or array), otherwise 400.
+    loan = find_book(params[:serial_number]).borrow!(by: find_user(params.expect(:card_number)))
 
     render json: loan_json(loan), status: :created
   end

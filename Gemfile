@@ -4,6 +4,9 @@ gem "rails", "~> 8.1.4", ">= 8.1.4.1"
 gem "pg", "~> 1.1"
 gem "puma", ">= 5.0"
 
+# Background jobs and their schedule, stored in the app database.
+gem "solid_queue", "~> 1.7"
+
 # Reduces boot times through caching; required in config/boot.rb
 gem "bootsnap", require: false
 

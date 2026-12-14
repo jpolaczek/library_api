@@ -50,4 +50,24 @@ RSpec.describe Book, type: :model do
       expect(book.errors[:serial_number]).to eq(["has already been taken"])
     end
   end
+
+  describe ".not_deleted" do
+    it "returns only books that have not been soft-deleted" do
+      book = create(:book)
+      create(:book, :deleted)
+
+      expect(Book.not_deleted).to eq([book])
+    end
+  end
+
+  describe "#soft_delete!" do
+    it "marks the book as deleted and keeps the record" do
+      book = create(:book)
+
+      book.soft_delete!
+
+      expect(book.reload.deleted_at).to be_within(1.second).of(Time.current)
+      expect(Book.not_deleted).to be_empty
+    end
+  end
 end

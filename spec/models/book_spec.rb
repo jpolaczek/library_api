@@ -70,4 +70,21 @@ RSpec.describe Book, type: :model do
       expect(Book.not_deleted).to be_empty
     end
   end
+
+  describe "#current_loan" do
+    let(:book) { create(:book) }
+
+    it "is the loan that has not been returned yet" do
+      create(:loan, :returned, book:)
+      loan = create(:loan, book:, borrowed_at: 1.hour.ago)
+
+      expect(book.current_loan).to eq(loan)
+    end
+
+    it "is nil when every loan has been returned" do
+      create(:loan, :returned, book:)
+
+      expect(book.current_loan).to be_nil
+    end
+  end
 end

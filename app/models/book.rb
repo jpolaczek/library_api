@@ -2,6 +2,10 @@ class Book < ApplicationRecord
   # Mirrors the books_serial_number_format CHECK constraint in the database.
   SERIAL_NUMBER_FORMAT = /\A[0-9]{6}\z/
 
+  # The loan of a book that is out; nil when the book is available.
+  # At most one, guaranteed by a partial unique index on loans.
+  has_one :current_loan, -> { not_returned }, class_name: "Loan"
+
   validates :serial_number,
             presence: true,
             format: { with: SERIAL_NUMBER_FORMAT, message: "must be exactly 6 digits", allow_blank: true },

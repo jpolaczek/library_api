@@ -2,6 +2,13 @@
 
 A JSON API for a small library: its catalogue of books, its readers, loans of books to readers, and email reminders of due dates.
 
+**Contents:**
+- [About](#about)
+- [Running locally](#running-locally), and [running the tests](#running-the-tests)
+- [API](#api)
+- [Decisions](#decisions)
+- [Limitations and ideas](#limitations-and-ideas)
+
 ## About
 
 - **Books** have a unique 6-digit serial number, a title and an author. The API adds, lists, shows and deletes them.
@@ -37,7 +44,7 @@ The reasons behind these choices are in [Decisions](#decisions).
 - **Free ports** 3000 (the API) and 5433 (PostgreSQL, on localhost only). Both can be changed, see [Changing the ports](#changing-the-ports).
 - **curl**, for the examples.
 
-Running the tests needs more: see [Running the tests](#running-the-tests).
+The tests need nothing more when they run in Docker, see [Running the tests](#running-the-tests).
 
 ### Starting the app
 
@@ -187,7 +194,23 @@ The `jobs` service sends the reminders every day at 8:00 UTC. In development not
 
 ### Running the tests
 
-The tests run on the host, against the PostgreSQL container.
+#### In Docker
+
+Nothing to install. This starts PostgreSQL if it is not running, creates the test database (without seeds) and runs the tests in a one-off container:
+
+```sh
+docker compose run --rm -e RAILS_ENV=test web sh -c "bin/rails db:test:prepare && bundle exec rspec"
+```
+
+The container runs the code in the image. After changing the code, rebuild the image first:
+
+```sh
+docker compose build
+```
+
+#### On the host
+
+The tests run on the host against the PostgreSQL container.
 
 **Requirements:**
 
@@ -245,7 +268,7 @@ The tests run on the host, against the PostgreSQL container.
 
 ### Running the app on the host
 
-This is optional. It needs the same requirements as the tests, and it uses only the database from Docker.
+This is optional. It needs the same requirements as the [tests on the host](#on-the-host), and it uses only the database from Docker.
 
 1. Start only PostgreSQL:
 
@@ -503,15 +526,16 @@ curl -i http://localhost:3000/up
 - **Books are addressed by their serial number.** It is the number on the book, so URLs use it; the database id stays internal.
 - **Deleting a book is a soft delete.** The book keeps its borrowing history, and its serial number is never given to another book, so old records never point at the wrong one.
 - **A borrowed book cannot be deleted.** A reader still has it, so it should not vanish from the API; the answer is `409`.
-- **Readers come from the seeds.** The task asks for no operations on readers, so there is no endpoint for them. In the code a reader is a `User`, and a borrowing is a `Loan`.
+- **Readers come from the seeds.** The task asks for no operations on readers, so there is no endpoint for them.
+- **In the code a reader is a `User`, and a borrowing is a `Loan`.** The `users` table holds a person's personal data: card number, name and email. Being a reader is a role of that person, not what the record is, and a member of staff who uses the API can be a reader too.
 - **Whether a book is out comes from its loans**, as a loan without `returned_at`, not from a flag on the book. With one source, the status and the history cannot disagree.
-- **The database enforces the rules, and the models repeat them.** NOT NULL columns, unique indexes, CHECK constraints (6-digit numbers, a return not before the borrowing), foreign keys, and a partial unique index that allows one current loan per book. The validations give readable errors; the constraints hold even when requests race.
+- **The database enforces the rules, and the models repeat them.** NOT NULL columns, unique indexes, CHECK constraints (6-digit numbers, a return not before the borrowing), length limits on titles and authors, foreign keys, and a partial unique index that allows one current loan per book. The validations give readable errors; the constraints hold even when requests race.
 
 ### API
 
 - **Borrowing and returning are actions on the book** (`POST /books/:serial_number/borrow` and `/return`), as at a library desk.
 - **Returning needs no card number.** The book's current loan is known, whoever brings the book back.
-- **Errors have one shape and a precise status:** `400` for a malformed request, `404` for an unknown book or reader, `409` when the book's state does not allow the operation, and `422` for invalid data.
+- **Errors have two shapes and a precise status.** `{"error": "..."}` when the request cannot be served, and `{"errors": {...}}` with the messages of each attribute when the data is invalid. `400` for a malformed request, `404` for an unknown book or card number, `409` when the book's state does not allow the operation, and `422` for invalid data.
 - **Parameters are strict.** `POST /books` takes only its three attributes, and `card_number` must be a single value. An array would otherwise turn into an SQL `IN` and lend the book to whichever of its cards matched first.
 - **Lists come in pages, numbered.** The catalogue and a book's history grow without limit; `page` and `per_page` are the simplest scheme to use and to explain. The page is described in the body, where it is seen without reading headers.
 - **Invalid pagination values get `400`** rather than being quietly corrected, so a client's mistake shows at once. Past the last page the list is simply empty.
@@ -533,3 +557,14 @@ curl -i http://localhost:3000/up
 - **Few gems.** Rails in API-only mode, `pg`, `puma`, `bootsnap`, `solid_queue` and `haml`, plus RSpec and FactoryBot for the tests. Nothing for features the task does not need.
 - **Docker Compose runs the development environment.** It needs no secrets, and it serves the mail previews. Production would need a `SECRET_KEY_BASE` and a mail server, which nobody would run for this task. It is not a production setup.
 - **PostgreSQL is published on localhost:5433**, so it does not clash with a PostgreSQL installed on the host.
+
+## Limitations and ideas
+
+- **Readers only come from the seeds.** Next: endpoints to add and edit readers, and to list a reader's loans.
+- **A deleted book's history is not reachable through the API**, only in the database. Next: a way for staff to list deleted books and their history.
+- **No overdue loans.** A late book shows only as a past `due_at`. Next: an `overdue` status in the list, a list of overdue loans, and reminders after the due date.
+- **The due-today reminder can be lost.** If `jobs` does not run at 8:00 UTC on the due date, that reminder is not sent later; only the due-soon one is caught up. Reminders of overdue loans would cover it.
+- **One time zone, UTC**, for the reminders' calendar days. Next: the library's own time zone.
+- **No search or filters** in the list of books. Next: by title, author and status.
+- **No authentication**, as the task allows. Next: accounts for staff, with tokens.
+- **A development setup only.** Docker Compose runs the development environment, and mails go to the log and to files. Next: a production image, its secrets, and a mail server.
